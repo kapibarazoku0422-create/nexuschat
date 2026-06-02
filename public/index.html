@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NexusChat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg-primary:    #0d0e11;
+  --bg-secondary:  #151720;
+  --bg-tertiary:   #1c1e27;
+  --bg-hover:      #252836;
+  --bg-active:     #2d3047;
+  --accent:        #5865f2;
+  --accent-hover:  #4752c4;
+  --accent-light:  #7289da;
+  --green:         #3ba55d;
+  --red:           #ed4245;
+  --yellow:        #faa61a;
+  --text-primary:  #dcddde;
+  --text-secondary:#a3a6aa;
+  --text-muted:    #72767d;
+  --text-white:    #ffffff;
+  --border:        #2e3035;
+  --shadow:        rgba(0,0,0,.4);
+  --sidebar-w:     72px;
+  --group-w:       240px;
+  --member-w:      240px;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{height:100%;overflow:hidden;font-family:'Noto Sans JP',sans-serif;background:var(--bg-primary);color:var(--text-primary);}
+button{cursor:pointer;border:none;outline:none;background:none;}
+input,textarea{outline:none;border:none;background:none;color:var(--text-primary);font-family:inherit;}
+::-webkit-scrollbar{width:6px;height:6px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--bg-hover);border-radius:3px;}
+
+/* ── Auth overlay ── */
+#auth-overlay{
+  position:fixed;inset:0;background:#0d0e11;
+  display:flex;align-items:center;justify-content:center;z-index:999;
+}
+.auth-box{
+  background:var(--bg-secondary);border-radius:8px;padding:32px 40px;width:480px;max-width:95vw;
+  box-shadow:0 8px 40px rgba(0,0,0,.6);
+}
+.auth-box h1{font-size:24px;font-weight:700;color:#fff;text-align:center;margin-bottom:6px;}
+.auth-box p{text-align:center;color:var(--text-secondary);font-size:13px;margin-bottom:24px;}
+.auth-tabs{display:flex;gap:0;margin-bottom:24px;border-bottom:1px solid var(--border);}
+.auth-tab{flex:1;padding:10px;text-align:center;font-size:14px;font-weight:500;color:var(--text-muted);cursor:pointer;border-bottom:2px solid transparent;transition:.2s;}
+.auth-tab.active{color:var(--accent-light);border-color:var(--accent);}
+.form-group{margin-bottom:16px;}
+.form-group label{display:block;font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--text-secondary);margin-bottom:6px;}
+.form-group input{
+  width:100%;background:var(--bg-primary);border:1px solid var(--border);border-radius:4px;
+  padding:10px 12px;font-size:14px;transition:.2s;
+}
+.form-group input:focus{border-color:var(--accent);}
+.auth-btn{
+  width:100%;padding:11px;border-radius:4px;background:var(--accent);color:#fff;
+  font-size:15px;font-weight:600;transition:.15s;margin-top:4px;
+}
+.auth-btn:hover{background:var(--accent-hover);}
+.auth-error{color:var(--red);font-size:13px;text-align:center;margin-top:10px;min-height:18px;}
+.auth-logo{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:20px;}
+.auth-logo .logo-icon{width:44px;height:44px;background:var(--accent);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;}
+
+/* ── App layout ── */
+#app{display:flex;height:100vh;display:none;}
+
+/* Server rail */
+#server-rail{
+  width:var(--sidebar-w);background:var(--bg-primary);padding:12px 0;
+  display:flex;flex-direction:column;align-items:center;gap:2px;overflow-y:auto;
+  border-right:1px solid var(--border);flex-shrink:0;
+}
+.srv-icon{
+  width:48px;height:48px;border-radius:50%;background:var(--bg-tertiary);
+  display:flex;align-items:center;justify-content:center;font-size:20px;
+  cursor:pointer;transition:.2s;margin-bottom:2px;position:relative;flex-shrink:0;
+}
+.srv-icon:hover{border-radius:16px;background:var(--accent);}
+.srv-icon.active{border-radius:16px;background:var(--accent);}
+.srv-icon::before{
+  content:'';position:absolute;left:-8px;top:50%;transform:translateY(-50%);
+  width:4px;height:0;background:var(--text-white);border-radius:0 4px 4px 0;
+  transition:.2s;
+}
+.srv-icon.active::before{height:40px;}
+.srv-icon:hover::before{height:20px;}
+.srv-divider{width:32px;height:2px;background:var(--border);border-radius:1px;margin:4px 0;}
+.srv-add{background:var(--bg-tertiary);color:var(--green);font-size:22px;font-weight:300;}
+.srv-add:hover{background:var(--green);color:#fff;}
+
+/* Channel sidebar */
+#channel-sidebar{
+  width:var(--group-w);background:var(--bg-secondary);
+  display:flex;flex-direction:column;flex-shrink:0;
+}
+.sidebar-header{
+  padding:0 16px;height:48px;display:flex;align-items:center;justify-content:space-between;
+  border-bottom:1px solid var(--border);font-weight:700;font-size:15px;flex-shrink:0;
+  cursor:pointer;box-shadow:0 1px 0 var(--shadow);
+}
+.sidebar-header:hover{background:rgba(255,255,255,.03);}
+.channel-list{flex:1;overflow-y:auto;padding:8px 0;}
+.channel-category{
+  padding:16px 8px 4px;font-size:11px;font-weight:700;letter-spacing:.8px;
+  text-transform:uppercase;color:var(--text-muted);display:flex;align-items:center;
+  justify-content:space-between;cursor:pointer;
+}
+.channel-category:hover{color:var(--text-secondary);}
+.cat-add{width:16px;height:16px;display:flex;align-items:center;justify-content:center;
+  font-size:16px;color:var(--text-muted);border-radius:2px;}
+.cat-add:hover{color:var(--text-primary);}
+.channel-item{
+  display:flex;align-items:center;gap:6px;padding:6px 8px 6px 18px;
+  border-radius:4px;margin:0 8px;cursor:pointer;color:var(--text-muted);
+  transition:.15s;font-size:15px;position:relative;
+}
+.channel-item:hover{background:var(--bg-hover);color:var(--text-secondary);}
+.channel-item.active{background:var(--bg-active);color:var(--text-white);}
+.ch-hash{font-size:18px;flex-shrink:0;color:inherit;}
+.ch-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ch-del{display:none;font-size:14px;color:var(--text-muted);padding:2px;}
+.channel-item:hover .ch-del{display:block;}
+.ch-del:hover{color:var(--red);}
+.unread-badge{
+  background:var(--red);color:#fff;border-radius:10px;
+  font-size:10px;font-weight:700;padding:1px 5px;min-width:16px;text-align:center;
+}
+
+/* User panel */
+.user-panel{
+  height:52px;background:#111317;display:flex;align-items:center;
+  padding:0 8px;gap:8px;flex-shrink:0;
+}
+.user-avatar{
+  width:32px;height:32px;border-radius:50%;background:var(--accent);
+  display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;
+  flex-shrink:0;position:relative;cursor:pointer;
+}
+.status-dot{
+  position:absolute;bottom:-1px;right:-1px;width:10px;height:10px;
+  border-radius:50%;background:var(--green);border:2px solid #111317;
+}
+.status-dot.offline{background:var(--text-muted);}
+.user-info{flex:1;overflow:hidden;}
+.user-name{font-size:13px;font-weight:600;color:var(--text-white);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.user-tag{font-size:11px;color:var(--text-muted);}
+.panel-btn{
+  width:32px;height:32px;border-radius:4px;display:flex;align-items:center;
+  justify-content:center;color:var(--text-muted);font-size:16px;
+}
+.panel-btn:hover{background:var(--bg-hover);color:var(--text-primary);}
+
+/* Main chat */
+#main{flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--bg-primary);}
+.chat-header{
+  height:48px;background:var(--bg-primary);border-bottom:1px solid var(--border);
+  display:flex;align-items:center;padding:0 16px;gap:8px;flex-shrink:0;
+  box-shadow:0 1px 0 var(--shadow);
+}
+.chat-header .ch-hash{color:var(--text-muted);font-size:22px;}
+.chat-header .ch-name{font-size:15px;font-weight:700;color:var(--text-white);}
+.header-divider{width:1px;height:24px;background:var(--border);margin:0 8px;}
+.header-topic{font-size:13px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.header-actions{margin-left:auto;display:flex;gap:4px;}
+.hdr-btn{
+  width:32px;height:32px;border-radius:4px;display:flex;align-items:center;
+  justify-content:center;color:var(--text-muted);font-size:16px;
+}
+.hdr-btn:hover{background:var(--bg-hover);color:var(--text-primary);}
+
+/* Messages */
+#messages{flex:1;overflow-y:auto;padding:16px 0;}
+.msg-group{display:flex;gap:16px;padding:2px 16px;transition:.1s;}
+.msg-group:hover{background:rgba(255,255,255,.025);}
+.msg-group.new-day-sep{margin-top:24px;}
+.day-sep{
+  display:flex;align-items:center;gap:8px;padding:8px 16px;
+  font-size:12px;color:var(--text-muted);font-weight:600;
+}
+.day-sep::before,.day-sep::after{content:'';flex:1;height:1px;background:var(--border);}
+.msg-avatar{
+  width:40px;height:40px;border-radius:50%;background:var(--accent-hover);
+  display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;
+  flex-shrink:0;margin-top:2px;cursor:pointer;
+}
+.msg-avatar.admin-av{background:#e67e22;}
+.msg-body{flex:1;min-width:0;}
+.msg-header{display:flex;align-items:baseline;gap:8px;margin-bottom:3px;}
+.msg-author{font-size:14px;font-weight:600;color:var(--text-white);cursor:pointer;}
+.msg-author:hover{text-decoration:underline;}
+.msg-author.admin-name{color:#e67e22;}
+.admin-badge{
+  background:#e67e22;color:#fff;font-size:9px;font-weight:700;
+  padding:1px 5px;border-radius:3px;letter-spacing:.5px;text-transform:uppercase;
+}
+.msg-time{font-size:11px;color:var(--text-muted);}
+.msg-content{font-size:14px;line-height:1.6;word-break:break-word;color:var(--text-primary);}
+.msg-content p{margin:0;}
+.msg-content code{
+  background:var(--bg-tertiary);padding:1px 5px;border-radius:3px;
+  font-family:'Space Mono',monospace;font-size:12px;
+}
+.msg-content pre{
+  background:var(--bg-tertiary);padding:12px;border-radius:4px;
+  font-family:'Space Mono',monospace;font-size:12px;overflow-x:auto;margin:4px 0;
+}
+.msg-actions{
+  display:none;position:absolute;right:16px;top:-16px;
+  background:var(--bg-secondary);border:1px solid var(--border);
+  border-radius:4px;padding:2px;gap:2px;display:none;
+}
+.msg-group:hover .msg-actions{display:flex;}
+.msg-action-btn{
+  width:28px;height:28px;border-radius:3px;display:flex;align-items:center;
+  justify-content:center;font-size:14px;color:var(--text-muted);
+}
+.msg-action-btn:hover{background:var(--bg-hover);color:var(--text-primary);}
+.msg-wrapper{position:relative;flex:1;}
+.reactions{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;}
+.reaction-chip{
+  background:rgba(88,101,242,.15);border:1px solid rgba(88,101,242,.3);
+  border-radius:4px;padding:2px 7px;font-size:13px;cursor:pointer;
+  display:flex;align-items:center;gap:3px;transition:.15s;
+}
+.reaction-chip:hover{background:rgba(88,101,242,.3);}
+.reaction-chip.reacted{background:rgba(88,101,242,.4);border-color:var(--accent);}
+.reaction-count{font-size:11px;color:var(--text-secondary);}
+
+/* Typing indicator */
+#typing-indicator{
+  height:24px;padding:0 16px;font-size:12px;color:var(--text-secondary);
+  display:flex;align-items:center;gap:6px;flex-shrink:0;
+}
+.typing-dots span{
+  display:inline-block;width:4px;height:4px;background:var(--text-secondary);
+  border-radius:50%;animation:bounce .8s infinite;
+}
+.typing-dots span:nth-child(2){animation-delay:.15s;}
+.typing-dots span:nth-child(3){animation-delay:.3s;}
+@keyframes bounce{0%,80%,100%{transform:translateY(0);}40%{transform:translateY(-4px);}}
+
+/* Input area */
+.chat-input-area{padding:0 16px 20px;flex-shrink:0;}
+.input-box{
+  background:var(--bg-tertiary);border-radius:8px;display:flex;align-items:flex-end;
+  padding:0 16px;gap:8px;
+}
+.input-attach{
+  width:44px;height:44px;display:flex;align-items:center;justify-content:center;
+  color:var(--text-muted);font-size:20px;flex-shrink:0;
+}
+.input-attach:hover{color:var(--text-primary);}
+#msg-input{
+  flex:1;padding:12px 0;resize:none;font-size:15px;line-height:1.4;
+  max-height:200px;overflow-y:auto;background:transparent;
+}
+#msg-input::placeholder{color:var(--text-muted);}
+.input-right{display:flex;align-items:center;gap:4px;flex-shrink:0;}
+.emoji-btn,.send-btn{
+  width:36px;height:36px;border-radius:4px;display:flex;align-items:center;
+  justify-content:center;font-size:18px;color:var(--text-muted);transition:.15s;
+}
+.emoji-btn:hover,.send-btn:hover{color:var(--text-primary);}
+.send-btn{color:var(--accent);}
+.send-btn:hover{background:rgba(88,101,242,.2);}
+
+/* Member list */
+#member-sidebar{
+  width:var(--member-w);background:var(--bg-secondary);
+  padding:16px 0;overflow-y:auto;flex-shrink:0;border-left:1px solid var(--border);
+}
+.member-category{
+  padding:16px 16px 4px;font-size:11px;font-weight:700;letter-spacing:.8px;
+  text-transform:uppercase;color:var(--text-muted);
+}
+.member-item{
+  display:flex;align-items:center;gap:10px;padding:6px 16px;
+  border-radius:4px;margin:0 8px;cursor:pointer;transition:.1s;
+}
+.member-item:hover{background:var(--bg-hover);}
+.member-av{
+  width:32px;height:32px;border-radius:50%;background:var(--accent-hover);
+  display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;
+  flex-shrink:0;position:relative;
+}
+.member-av.admin-av{background:#e67e22;}
+.member-status{
+  position:absolute;bottom:-1px;right:-1px;width:10px;height:10px;
+  border-radius:50%;border:2px solid var(--bg-secondary);background:var(--green);
+}
+.member-status.offline{background:var(--text-muted);}
+.member-name{font-size:14px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.member-name.admin-name{color:#e67e22;}
+
+/* Modals */
+.modal-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:100;
+  display:flex;align-items:center;justify-content:center;
+}
+.modal{
+  background:var(--bg-secondary);border-radius:8px;width:460px;max-width:95vw;
+  padding:24px;box-shadow:0 8px 40px rgba(0,0,0,.6);
+}
+.modal h2{font-size:20px;font-weight:700;color:#fff;margin-bottom:6px;}
+.modal p{font-size:13px;color:var(--text-secondary);margin-bottom:20px;}
+.modal-form-group{margin-bottom:14px;}
+.modal-form-group label{display:block;font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--text-secondary);margin-bottom:6px;}
+.modal-form-group input,.modal-form-group select{
+  width:100%;background:var(--bg-primary);border:1px solid var(--border);
+  border-radius:4px;padding:9px 12px;font-size:14px;color:var(--text-primary);
+}
+.modal-form-group input:focus,.modal-form-group select:focus{border-color:var(--accent);}
+.modal-form-group select option{background:var(--bg-primary);}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px;}
+.btn-ghost{padding:9px 16px;border-radius:4px;font-size:14px;font-weight:500;color:var(--text-primary);}
+.btn-ghost:hover{text-decoration:underline;}
+.btn-primary{padding:9px 20px;border-radius:4px;background:var(--accent);color:#fff;font-size:14px;font-weight:600;}
+.btn-primary:hover{background:var(--accent-hover);}
+.btn-danger{padding:9px 20px;border-radius:4px;background:var(--red);color:#fff;font-size:14px;font-weight:600;}
+.btn-danger:hover{background:#c03537;}
+.modal-error{color:var(--red);font-size:12px;margin-top:8px;}
+
+/* Welcome screen */
+.welcome-screen{
+  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  color:var(--text-muted);text-align:center;padding:40px;
+}
+.welcome-screen h2{font-size:26px;font-weight:700;color:var(--text-white);margin:16px 0 8px;}
+.welcome-screen p{font-size:15px;}
+
+/* Emoji picker */
+.emoji-picker{
+  position:absolute;bottom:70px;right:20px;background:var(--bg-secondary);
+  border:1px solid var(--border);border-radius:8px;padding:12px;
+  display:grid;grid-template-columns:repeat(8,1fr);gap:4px;z-index:50;
+  box-shadow:0 8px 30px rgba(0,0,0,.5);
+}
+.emoji-picker span{font-size:20px;cursor:pointer;padding:4px;border-radius:4px;text-align:center;}
+.emoji-picker span:hover{background:var(--bg-hover);}
+
+/* Toast */
+.toast{
+  position:fixed;bottom:24px;right:24px;background:#2d3047;border:1px solid var(--border);
+  border-radius:6px;padding:12px 16px;font-size:13px;color:var(--text-primary);
+  box-shadow:0 4px 20px rgba(0,0,0,.4);z-index:999;animation:slideUp .2s ease;
+  display:flex;align-items:center;gap:8px;
+}
+.toast.error{border-color:var(--red);}
+.toast.success{border-color:var(--green);}
+@keyframes slideUp{from{transform:translateY(10px);opacity:0;}to{transform:translateY(0);opacity:1;}}
+
+/* Context menu */
+.ctx-menu{
+  position:fixed;background:var(--bg-secondary);border:1px solid var(--border);
+  border-radius:4px;padding:4px;z-index:200;min-width:160px;
+  box-shadow:0 4px 20px rgba(0,0,0,.4);
+}
+.ctx-item{
+  padding:7px 12px;font-size:13px;color:var(--text-primary);cursor:pointer;
+  border-radius:3px;display:flex;align-items:center;gap:8px;
+}
+.ctx-item:hover{background:var(--accent);color:#fff;}
+.ctx-item.danger:hover{background:var(--red);}
+
+/* Admin panel */
+#admin-panel{
+  display:none;flex:1;overflow-y:auto;padding:24px;
+  flex-direction:column;gap:24px;
+}
+.admin-section{background:var(--bg-secondary);border-radius:8px;padding:20px;}
+.admin-section h3{font-size:16px;font-weight:700;color:#fff;margin-bottom:16px;border-bottom:1px solid var(--border);padding-bottom:12px;}
+.admin-table{width:100%;border-collapse:collapse;}
+.admin-table th{text-align:left;font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--text-muted);padding:8px 12px;border-bottom:1px solid var(--border);}
+.admin-table td{padding:10px 12px;font-size:14px;border-bottom:1px solid rgba(255,255,255,.04);}
+.admin-table tr:last-child td{border-bottom:none;}
+.btn-sm{padding:4px 10px;border-radius:3px;font-size:12px;font-weight:600;}
+.btn-sm.danger{background:rgba(237,66,69,.2);color:var(--red);}
+.btn-sm.danger:hover{background:var(--red);color:#fff;}
+
+/* Responsive */
+@media(max-width:900px){
+  #member-sidebar{display:none;}
+  :root{--group-w:200px;}
+}
+@media(max-width:600px){
+  :root{--sidebar-w:56px;--group-w:0px;}
+  #channel-sidebar{display:none;}
+}
+</style>
+</head>
+<body>
+
+<!-- Auth Overlay -->
+<div id="auth-overlay">
+  <div class="auth-box">
+    <div class="auth-logo">
+      <div class="logo-icon">💬</div>
+      <span style="font-size:22px;font-weight:700;color:#fff;">NexusChat</span>
+    </div>
+    <div class="auth-tabs">
+      <div class="auth-tab active" onclick="switchTab('login')">ログイン</div>
+      <div class="auth-tab" onclick="switchTab('register')">アカウント作成</div>
+    </div>
+    <div id="login-form">
+      <div class="form-group">
+        <label>ユーザーID</label>
+        <input type="text" id="login-user" placeholder="ユーザーIDを入力">
+      </div>
+      <div class="form-group">
+        <label>パスワード</label>
+        <input type="password" id="login-pass" placeholder="パスワードを入力" onkeydown="if(event.key==='Enter')doLogin()">
+      </div>
+      <button class="auth-btn" onclick="doLogin()">ログイン</button>
+    </div>
+    <div id="register-form" style="display:none">
+      <div class="form-group">
+        <label>ユーザーID（変更不可）</label>
+        <input type="text" id="reg-user" placeholder="半角英数字">
+      </div>
+      <div class="form-group">
+        <label>パスワード</label>
+        <input type="password" id="reg-pass" placeholder="6文字以上">
+      </div>
+      <div class="form-group">
+        <label>パスワード（確認）</label>
+        <input type="password" id="reg-pass2" placeholder="もう一度入力" onkeydown="if(event.key==='Enter')doRegister()">
+      </div>
+      <button class="auth-btn" onclick="doRegister()">アカウント作成</button>
+    </div>
+    <div class="auth-error" id="auth-error"></div>
+  </div>
+</div>
+
+<!-- Main App -->
+<div id="app">
+  <!-- Server rail -->
+  <div id="server-rail">
+    <div class="srv-icon active" id="rail-home" title="ホーム" onclick="selectGroup(null)" style="font-size:24px;">🏠</div>
+    <div class="srv-divider"></div>
+    <div id="group-icons"></div>
+    <div class="srv-divider"></div>
+    <div class="srv-icon srv-add" title="グループ追加" id="add-group-btn" onclick="showAddGroup()" style="display:none">＋</div>
+  </div>
+
+  <!-- Channel sidebar -->
+  <div id="channel-sidebar">
+    <div class="sidebar-header" id="group-header">
+      <span id="group-title">NexusChat</span>
+      <span style="font-size:18px;color:var(--text-muted)">⋮</span>
+    </div>
+    <div class="channel-list" id="channel-list"></div>
+    <div class="user-panel">
+      <div class="user-avatar" id="my-avatar" onclick="showCtxMenu(event,'user')">
+        <span id="my-initial">?</span>
+        <div class="status-dot" id="my-status-dot"></div>
+      </div>
+      <div class="user-info">
+        <div class="user-name" id="my-username">-</div>
+        <div class="user-tag" id="my-role">-</div>
+      </div>
+      <button class="panel-btn" title="設定" onclick="showCtxMenu(event,'settings')">⚙️</button>
+      <button class="panel-btn" title="ログアウト" onclick="doLogout()">🚪</button>
+    </div>
+  </div>
+
+  <!-- Main area -->
+  <div id="main">
+    <!-- Welcome -->
+    <div class="welcome-screen" id="welcome-screen">
+      <div style="font-size:80px">💬</div>
+      <h2>NexusChat へようこそ！</h2>
+      <p>左のサイドバーからチャンネルを選んでください</p>
+    </div>
+
+    <!-- Chat view -->
+    <div id="chat-view" style="display:none;flex-direction:column;flex:1;overflow:hidden;">
+      <div class="chat-header">
+        <span class="ch-hash">#</span>
+        <span class="ch-name" id="current-ch-name">-</span>
+        <div class="header-divider"></div>
+        <span class="header-topic" id="current-ch-topic"></span>
+        <div class="header-actions">
+          <button class="hdr-btn" onclick="toggleMemberList()" title="メンバーリスト">👥</button>
+          <button class="hdr-btn" title="検索" onclick="toast('検索機能（準備中）')">🔍</button>
+        </div>
+      </div>
+      <div id="messages"></div>
+      <div id="typing-indicator"></div>
+      <div class="chat-input-area" style="position:relative">
+        <div class="input-box">
+          <button class="input-attach">📎</button>
+          <textarea id="msg-input" rows="1" placeholder="メッセージを入力…"
+            onkeydown="handleMsgKey(event)"
+            oninput="autoResize(this);sendTyping()"></textarea>
+          <div class="input-right">
+            <button class="emoji-btn" onclick="toggleEmojiPicker()">😊</button>
+            <button class="send-btn" onclick="sendMessage()">➤</button>
+          </div>
+        </div>
+        <div id="emoji-picker" class="emoji-picker" style="display:none"></div>
+      </div>
+    </div>
+
+    <!-- Admin panel -->
+    <div id="admin-panel" style="display:none">
+      <h2 style="color:#fff;font-size:22px">⚙️ 管理パネル</h2>
+      <div class="admin-section">
+        <h3>👥 ユーザー管理</h3>
+        <table class="admin-table" id="users-table">
+          <tr><th>ID</th><th>ロール</th><th>ステータス</th><th>登録日</th><th>操作</th></tr>
+        </table>
+      </div>
+      <div class="admin-section">
+        <h3>📁 グループ管理</h3>
+        <button class="btn-primary btn-sm" style="margin-bottom:12px;padding:8px 16px" onclick="showAddGroup()">＋ グループ作成</button>
+        <table class="admin-table" id="groups-table">
+          <tr><th>名前</th><th>ID</th><th>作成日</th><th>操作</th></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Member sidebar -->
+  <div id="member-sidebar">
+    <div class="member-category">オンライン — <span id="online-count">0</span></div>
+    <div id="members-online"></div>
+    <div class="member-category" style="margin-top:8px">オフライン</div>
+    <div id="members-offline"></div>
+  </div>
+</div>
+
+<!-- Modals -->
+<div id="modal-overlay" class="modal-overlay" style="display:none" onclick="closeModal(event)">
+  <div class="modal" id="modal-content"></div>
+</div>
+
+<script>
+// ── Config ──────────────────────────────────────────────────
+const BASE = location.origin;
+const WS_URL = (location.protocol==='https:'?'ws':'ws') + '://' + location.host;
+
+// ── State ────────────────────────────────────────────────────
+let token = localStorage.getItem('token');
+let me = null;
+let ws = null;
+let groups = [];
+let channels = [];
+let messages = {};      // channelId -> []
+let users = [];
+let currentGroup = null;
+let currentChannel = null;
+let typingUsers = {};   // channelId -> {userId: timeout}
+let emojiOpen = false;
+let unreadCounts = {};
+
+const EMOJIS = ['👍','❤️','😂','😮','😢','😡','🎉','🔥','✅','❌','⭐','💯','👀','🤔','😎','🚀'];
+
+// ── API helpers ──────────────────────────────────────────────
+async function api(method, path, body) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? {'Authorization': 'Bearer ' + token} : {})
+    },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Error');
+  return data;
+}
+
+// ── Auth ─────────────────────────────────────────────────────
+function switchTab(tab) {
+  document.querySelectorAll('.auth-tab').forEach((t,i) => t.classList.toggle('active', (i===0&&tab==='login')||(i===1&&tab==='register')));
+  document.getElementById('login-form').style.display = tab==='login' ? '' : 'none';
+  document.getElementById('register-form').style.display = tab==='register' ? '' : 'none';
+  document.getElementById('auth-error').textContent = '';
+}
+
+async function doLogin() {
+  const username = document.getElementById('login-user').value.trim();
+  const password = document.getElementById('login-pass').value;
+  if (!username || !password) { setAuthError('入力してください'); return; }
+  try {
+    const res = await api('POST', '/api/login', { username, password });
+    token = res.token;
+    me = res.user;
+    localStorage.setItem('token', token);
+    startApp();
+  } catch(e) { setAuthError(e.message); }
+}
+
+async function doRegister() {
+  const username = document.getElementById('reg-user').value.trim();
+  const password = document.getElementById('reg-pass').value;
+  const pass2 = document.getElementById('reg-pass2').value;
+  if (!username || !password) { setAuthError('入力してください'); return; }
+  if (password !== pass2) { setAuthError('パスワードが一致しません'); return; }
+  if (password.length < 6) { setAuthError('パスワードは6文字以上'); return; }
+  if (!/^[a-zA-Z0-9_]+$/.test(username)) { setAuthError('IDは半角英数字のみ'); return; }
+  try {
+    const res = await api('POST', '/api/register', { username, password });
+    token = res.token;
+    me = res.user;
+    localStorage.setItem('token', token);
+    startApp();
+  } catch(e) { setAuthError(e.message); }
+}
+
+function setAuthError(msg) { document.getElementById('auth-error').textContent = msg; }
+
+async function doLogout() {
+  try { await api('POST', '/api/logout'); } catch {}
+  token = null; me = null;
+  localStorage.removeItem('token');
+  location.reload();
+}
+
+// ── App init ─────────────────────────────────────────────────
+async function startApp() {
+  document.getElementById('auth-overlay').style.display = 'none';
+  document.getElementById('app').style.display = 'flex';
+  updateUserPanel();
+  await loadGroups();
+  await loadUsers();
+  connectWS();
+  renderMemberList();
+}
+
+async function init() {
+  if (!token) return;
+  try {
+    me = await api('GET', '/api/me');
+    startApp();
+  } catch { localStorage.removeItem('token'); }
+}
+
+function updateUserPanel() {
+  if (!me) return;
+  document.getElementById('my-initial').textContent = me.username[0].toUpperCase();
+  document.getElementById('my-username').textContent = me.username;
+  document.getElementById('my-role').textContent = me.role === 'admin' ? '管理者' : 'メンバー';
+  document.getElementById('my-avatar').style.background = me.role==='admin' ? '#e67e22' : '';
+  if (me.role === 'admin') document.getElementById('add-group-btn').style.display = 'flex';
+}
+
+// ── WebSocket ─────────────────────────────────────────────────
+function connectWS() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'AUTH', token }));
+  ws.onmessage = (e) => handleWS(JSON.parse(e.data));
+  ws.onclose = () => setTimeout(connectWS, 3000);
+}
+
+function handleWS(msg) {
+  switch(msg.type) {
+    case 'NEW_MESSAGE':
+      if (!messages[msg.message.channelId]) messages[msg.message.channelId] = [];
+      messages[msg.message.channelId].push(msg.message);
+      if (currentChannel && msg.message.channelId === currentChannel.id) {
+        appendMessage(msg.message);
+        scrollToBottom();
+      } else {
+        unreadCounts[msg.message.channelId] = (unreadCounts[msg.message.channelId]||0) + 1;
+        renderChannelList();
+      }
+      break;
+    case 'MESSAGE_DELETED':
+      if (messages[msg.channelId]) messages[msg.channelId] = messages[msg.channelId].filter(m=>m.id!==msg.messageId);
+      document.getElementById('msg-'+msg.messageId)?.remove();
+      break;
+    case 'REACTION_UPDATE':
+      if (messages[msg.channelId]) {
+        const m = messages[msg.channelId].find(x=>x.id===msg.messageId);
+        if (m) m.reactions = msg.reactions;
+      }
+      updateReactions(msg.messageId, msg.reactions);
+      break;
+    case 'USER_STATUS':
+      const u = users.find(x=>x.id===msg.userId);
+      if (u) { u.status = msg.status; renderMemberList(); }
+      break;
+    case 'TYPING':
+      if (msg.channelId !== currentChannel?.id) break;
+      if (!typingUsers[msg.channelId]) typingUsers[msg.channelId] = {};
+      clearTimeout(typingUsers[msg.channelId][msg.userId]);
+      typingUsers[msg.channelId][msg.userId] = msg.username;
+      updateTypingIndicator();
+      clearTimeout(typingUsers[msg.channelId][msg.userId + '_t']);
+      typingUsers[msg.channelId][msg.userId + '_t'] = setTimeout(() => {
+        delete typingUsers[msg.channelId]?.[msg.userId];
+        delete typingUsers[msg.channelId]?.[msg.userId + '_t'];
+        updateTypingIndicator();
+      }, 3000);
+      break;
+    case 'GROUP_CREATED':
+      groups.push(msg.group);
+      renderGroupRail();
+      break;
+    case 'GROUP_DELETED':
+      groups = groups.filter(g=>g.id!==msg.groupId);
+      channels = channels.filter(c=>c.groupId!==msg.groupId);
+      if (currentGroup?.id===msg.groupId) { currentGroup=null; currentChannel=null; showWelcome(); }
+      renderGroupRail();
+      break;
+    case 'CHANNEL_CREATED':
+      channels.push(msg.channel);
+      if (currentGroup?.id===msg.channel.groupId) renderChannelList();
+      break;
+    case 'CHANNEL_DELETED':
+      channels = channels.filter(c=>c.id!==msg.channelId);
+      if (currentChannel?.id===msg.channelId) { currentChannel=null; showWelcome(); }
+      if (currentGroup) renderChannelList();
+      break;
+  }
+}
+
+// ── Groups & Channels ────────────────────────────────────────
+async function loadGroups() {
+  groups = await api('GET', '/api/groups');
+  channels = await api('GET', '/api/channels');
+  renderGroupRail();
+}
+
+async function loadUsers() {
+  if (me.role === 'admin') {
+    users = await api('GET', '/api/users');
+  } else {
+    users = [me];
+  }
+  renderMemberList();
+}
+
+function renderGroupRail() {
+  const rail = document.getElementById('group-icons');
+  rail.innerHTML = '';
+  groups.forEach(g => {
+    const el = document.createElement('div');
+    el.className = 'srv-icon' + (currentGroup?.id===g.id ? ' active' : '');
+    el.title = g.name;
+    el.textContent = g.icon || g.name[0];
+    el.onclick = () => selectGroup(g);
+    el.oncontextmenu = (e) => { e.preventDefault(); if(me.role==='admin') showGroupCtx(e,g); };
+    rail.appendChild(el);
+  });
+  // Highlight home
+  document.getElementById('rail-home').classList.toggle('active', !currentGroup);
+}
+
+function selectGroup(group) {
+  currentGroup = group;
+  currentChannel = null;
+  renderGroupRail();
+  if (!group) {
+    document.getElementById('group-title').textContent = 'NexusChat';
+    document.getElementById('channel-list').innerHTML = '';
+    showWelcome();
+    return;
+  }
+  document.getElementById('group-title').textContent = group.name;
+  renderChannelList();
+  // Auto-select first text channel
+  const first = channels.find(c=>c.groupId===group.id && c.type==='text');
+  if (first) selectChannel(first);
+}
+
+function renderChannelList() {
+  const list = document.getElementById('channel-list');
+  const grpChannels = channels.filter(c=>c.groupId===currentGroup?.id);
+  const textCh = grpChannels.filter(c=>c.type==='text');
+  const voiceCh = grpChannels.filter(c=>c.type==='voice');
+
+  let html = '';
+  if (textCh.length) {
+    html += `<div class="channel-category">
+      <span>テキストチャンネル</span>
+      ${me.role==='admin' ? `<span class="cat-add" onclick="showAddChannel('text')" title="チャンネル追加">＋</span>` : ''}
+    </div>`;
+    textCh.forEach(c => {
+      const u = unreadCounts[c.id] || 0;
+      html += `<div class="channel-item${currentChannel?.id===c.id?' active':''}" onclick="selectChannel(${JSON.stringify(c).replace(/"/g,'&quot;')})">
+        <span class="ch-hash">#</span>
+        <span class="ch-name">${esc(c.name)}</span>
+        ${u ? `<span class="unread-badge">${u}</span>` : ''}
+        ${me.role==='admin' ? `<span class="ch-del" onclick="event.stopPropagation();deleteChannel('${c.id}','${esc(c.name)}')">✕</span>` : ''}
+      </div>`;
+    });
+  }
+  if (voiceCh.length) {
+    html += `<div class="channel-category">
+      <span>ボイスチャンネル</span>
+      ${me.role==='admin' ? `<span class="cat-add" onclick="showAddChannel('voice')" title="チャンネル追加">＋</span>` : ''}
+    </div>`;
+    voiceCh.forEach(c => {
+      html += `<div class="channel-item${currentChannel?.id===c.id?' active':''}" onclick="toast('ボイスチャット（準備中）')">
+        <span class="ch-hash">🔊</span>
+        <span class="ch-name">${esc(c.name)}</span>
+        ${me.role==='admin' ? `<span class="ch-del" onclick="event.stopPropagation();deleteChannel('${c.id}','${esc(c.name)}')">✕</span>` : ''}
+      </div>`;
+    });
+  }
+  if (!html) html = '<div style="padding:16px;font-size:13px;color:var(--text-muted)">チャンネルがありません</div>';
+  list.innerHTML = html;
+}
+
+async function selectChannel(ch) {
+  currentChannel = ch;
+  unreadCounts[ch.id] = 0;
+  document.getElementById('welcome-screen').style.display = 'none';
+  document.getElementById('admin-panel').style.display = 'none';
+  const cv = document.getElementById('chat-view');
+  cv.style.display = 'flex';
+  document.getElementById('current-ch-name').textContent = ch.name;
+  document.getElementById('current-ch-topic').textContent = '';
+  renderChannelList();
+  // Load messages
+  if (!messages[ch.id]) {
+    const data = await api('GET', '/api/messages?channelId=' + ch.id);
+    messages[ch.id] = data;
+  }
+  renderMessages(ch.id);
+  scrollToBottom();
+  document.getElementById('msg-input').focus();
+  if (currentGroup) renderGroupRail();
+}
+
+function showWelcome() {
+  document.getElementById('welcome-screen').style.display = 'flex';
+  document.getElementById('chat-view').style.display = 'none';
+  document.getElementById('admin-panel').style.display = 'none';
+}
+
+// ── Messages ──────────────────────────────────────────────────
+function renderMessages(channelId) {
+  const container = document.getElementById('messages');
+  const msgs = messages[channelId] || [];
+  container.innerHTML = '';
+  let lastDate = null;
+  msgs.forEach(m => {
+    const d = new Date(m.createdAt).toLocaleDateString('ja-JP');
+    if (d !== lastDate) {
+      const sep = document.createElement('div');
+      sep.className = 'day-sep';
+      sep.textContent = d;
+      container.appendChild(sep);
+      lastDate = d;
+    }
+    container.appendChild(buildMsgEl(m));
+  });
+}
+
+function appendMessage(msg) {
+  const container = document.getElementById('messages');
+  container.appendChild(buildMsgEl(msg));
+}
+
+function buildMsgEl(msg) {
+  const isAdmin = msg.userId === 'tkhr422';
+  const isMe = msg.userId === me.id;
+  const div = document.createElement('div');
+  div.className = 'msg-group';
+  div.id = 'msg-' + msg.id;
+  const reactions = Object.entries(msg.reactions||{}).map(([emoji,users]) =>
+    `<span class="reaction-chip${users.includes(me.id)?' reacted':''}" onclick="sendReaction('${msg.id}','${emoji}')">
+      ${emoji} <span class="reaction-count">${users.length}</span>
+    </span>`
+  ).join('');
+  div.innerHTML = `
+    <div class="msg-avatar${isAdmin?' admin-av':''}">${msg.username[0].toUpperCase()}</div>
+    <div class="msg-wrapper">
+      <div class="msg-body">
+        <div class="msg-header">
+          <span class="msg-author${isAdmin?' admin-name':''}">${esc(msg.username)}</span>
+          ${isAdmin ? '<span class="admin-badge">管理者</span>' : ''}
+          <span class="msg-time">${formatTime(msg.createdAt)}</span>
+        </div>
+        <div class="msg-content">${formatContent(msg.content)}</div>
+        ${reactions ? `<div class="reactions" id="reac-${msg.id}">${reactions}</div>` : `<div class="reactions" id="reac-${msg.id}"></div>`}
+      </div>
+      <div class="msg-actions">
+        <button class="msg-action-btn" title="リアクション" onclick="showReactionPicker(event,'${msg.id}')">😊</button>
+        ${isMe||me.role==='admin' ? `<button class="msg-action-btn danger" title="削除" onclick="deleteMessage('${msg.id}')">🗑️</button>` : ''}
+      </div>
+    </div>`;
+  return div;
+}
+
+function updateReactions(msgId, reactions) {
+  const el = document.getElementById('reac-' + msgId);
+  if (!el) return;
+  el.innerHTML = Object.entries(reactions||{}).map(([emoji,users]) =>
+    `<span class="reaction-chip${users.includes(me.id)?' reacted':''}" onclick="sendReaction('${msgId}','${emoji}')">
+      ${emoji} <span class="reaction-count">${users.length}</span>
+    </span>`
+  ).join('');
+}
+
+function formatContent(text) {
+  if (!text) return '';
+  let t = esc(text);
+  t = t.replace(/```([\s\S]*?)```/g, '<pre>$1</pre>');
+  t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+  t = t.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  t = t.replace(/_(.+?)_/g, '<em>$1</em>');
+  t = t.replace(/\n/g, '<br>');
+  return t;
+}
+
+function formatTime(iso) {
+  const d = new Date(iso);
+  return d.toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
+}
+
+function scrollToBottom() {
+  const c = document.getElementById('messages');
+  requestAnimationFrame(() => c.scrollTop = c.scrollHeight);
+}
+
+async function sendMessage() {
+  if (!currentChannel || currentChannel.type !== 'text') return;
+  const input = document.getElementById('msg-input');
+  const content = input.value.trim();
+  if (!content) return;
+  input.value = '';
+  input.style.height = '';
+  ws.send(JSON.stringify({ type: 'MESSAGE', channelId: currentChannel.id, content }));
+}
+
+function handleMsgKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 200) + 'px';
+}
+
+let typingTimeout = null;
+function sendTyping() {
+  if (!currentChannel || !ws) return;
+  ws.send(JSON.stringify({ type: 'TYPING', channelId: currentChannel.id }));
+}
+
+function updateTypingIndicator() {
+  const el = document.getElementById('typing-indicator');
+  const names = Object.entries(typingUsers[currentChannel?.id]||{})
+    .filter(([k]) => !k.endsWith('_t') && k !== me.id)
+    .map(([,v]) => v);
+  if (!names.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div> <span>${names.join('、')} が入力中…</span>`;
+}
+
+async function deleteMessage(id) {
+  if (!confirm('このメッセージを削除しますか？')) return;
+  try { await api('DELETE', '/api/messages/' + id); } catch(e) { toast(e.message,'error'); }
+}
+
+function sendReaction(msgId, emoji) {
+  ws.send(JSON.stringify({ type: 'REACTION', messageId: msgId, emoji }));
+}
+
+function showReactionPicker(e, msgId) {
+  e.stopPropagation();
+  const existing = document.getElementById('inline-rp');
+  if (existing) existing.remove();
+  const picker = document.createElement('div');
+  picker.id = 'inline-rp';
+  picker.className = 'emoji-picker';
+  picker.style.cssText = `position:fixed;left:${e.clientX}px;top:${e.clientY-200}px;z-index:300;`;
+  EMOJIS.forEach(em => {
+    const span = document.createElement('span');
+    span.textContent = em;
+    span.onclick = () => { sendReaction(msgId, em); picker.remove(); };
+    picker.appendChild(span);
+  });
+  document.body.appendChild(picker);
+  document.addEventListener('click', ()=>picker.remove(), {once:true});
+}
+
+// ── Emoji picker ──────────────────────────────────────────────
+function toggleEmojiPicker() {
+  const el = document.getElementById('emoji-picker');
+  emojiOpen = !emojiOpen;
+  if (emojiOpen) {
+    el.innerHTML = EMOJIS.map(e => `<span onclick="insertEmoji('${e}')">${e}</span>`).join('');
+    el.style.display = 'grid';
+  } else el.style.display = 'none';
+}
+function insertEmoji(e) {
+  const inp = document.getElementById('msg-input');
+  inp.value += e;
+  inp.focus();
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.emoji-btn') && !e.target.closest('#emoji-picker')) {
+    document.getElementById('emoji-picker').style.display = 'none';
+    emojiOpen = false;
+  }
+});
+
+// ── Members ───────────────────────────────────────────────────
+function renderMemberList() {
+  const online = users.filter(u=>u.status==='online');
+  const offline = users.filter(u=>u.status!=='online');
+  document.getElementById('online-count').textContent = online.length;
+  document.getElementById('members-online').innerHTML = online.map(memberEl).join('');
+  document.getElementById('members-offline').innerHTML = offline.map(memberEl).join('');
+}
+function memberEl(u) {
+  const isAdmin = u.id === 'tkhr422' || u.role === 'admin';
+  return `<div class="member-item">
+    <div class="member-av${isAdmin?' admin-av':''}" style="position:relative">
+      ${u.username[0].toUpperCase()}
+      <div class="member-status${u.status==='online'?'':' offline'}"></div>
+    </div>
+    <span class="member-name${isAdmin?' admin-name':''}">${esc(u.username)}</span>
+  </div>`;
+}
+function toggleMemberList() {
+  const s = document.getElementById('member-sidebar');
+  s.style.display = s.style.display==='none' ? '' : 'none';
+}
+
+// ── Modals ────────────────────────────────────────────────────
+function showModal(html) {
+  document.getElementById('modal-content').innerHTML = html;
+  document.getElementById('modal-overlay').style.display = 'flex';
+}
+function closeModal(e) {
+  if (!e || e.target === document.getElementById('modal-overlay')) {
+    document.getElementById('modal-overlay').style.display = 'none';
+  }
+}
+
+function showAddGroup() {
+  if (me.role !== 'admin') { toast('管理者のみグループを作成できます','error'); return; }
+  showModal(`
+    <h2>グループを作成</h2>
+    <p>新しいグループを作成します</p>
+    <div class="modal-form-group"><label>グループ名</label><input type="text" id="m-gname" placeholder="グループ名"></div>
+    <div class="modal-form-group"><label>アイコン（絵文字）</label><input type="text" id="m-gicon" placeholder="💬" maxlength="2"></div>
+    <div class="modal-error" id="m-err"></div>
+    <div class="modal-actions">
+      <button class="btn-ghost" onclick="closeModal()">キャンセル</button>
+      <button class="btn-primary" onclick="createGroup()">作成</button>
+    </div>`);
+}
+
+async function createGroup() {
+  const name = document.getElementById('m-gname').value.trim();
+  const icon = document.getElementById('m-gicon').value.trim() || '💬';
+  if (!name) { document.getElementById('m-err').textContent = 'グループ名を入力してください'; return; }
+  try {
+    await api('POST', '/api/groups', { name, icon });
+    closeModal();
+    toast('グループを作成しました！','success');
+    groups = await api('GET', '/api/groups');
+    renderGroupRail();
+    if (me.role==='admin') refreshAdminPanel();
+  } catch(e) { document.getElementById('m-err').textContent = e.message; }
+}
+
+async function deleteGroup(id, name) {
+  if (!confirm(`「${name}」を削除しますか？\nすべてのチャンネルとメッセージが削除されます。`)) return;
+  try {
+    await api('DELETE', '/api/groups/' + id);
+    toast('グループを削除しました','success');
+  } catch(e) { toast(e.message,'error'); }
+}
+
+function showAddChannel(type='text') {
+  if (me.role !== 'admin') return;
+  showModal(`
+    <h2>${type==='text'?'テキスト':'ボイス'}チャンネルを作成</h2>
+    <p>「${esc(currentGroup?.name)}」に新しいチャンネルを追加します</p>
+    <div class="modal-form-group"><label>チャンネル名</label><input type="text" id="m-cname" placeholder="チャンネル名"></div>
+    <div class="modal-error" id="m-err"></div>
+    <div class="modal-actions">
+      <button class="btn-ghost" onclick="closeModal()">キャンセル</button>
+      <button class="btn-primary" onclick="createChannel('${type}')">作成</button>
+    </div>`);
+}
+
+async function createChannel(type) {
+  const name = document.getElementById('m-cname').value.trim();
+  if (!name) { document.getElementById('m-err').textContent = 'チャンネル名を入力してください'; return; }
+  try {
+    await api('POST', '/api/channels', { groupId: currentGroup.id, name, type });
+    closeModal();
+    toast('チャンネルを作成しました！','success');
+  } catch(e) { document.getElementById('m-err').textContent = e.message; }
+}
+
+async function deleteChannel(id, name) {
+  if (!confirm(`「#${name}」を削除しますか？`)) return;
+  try { await api('DELETE', '/api/channels/' + id); toast('チャンネルを削除しました'); }
+  catch(e) { toast(e.message,'error'); }
+}
+
+// ── Admin panel ───────────────────────────────────────────────
+function showAdminPanel() {
+  document.getElementById('welcome-screen').style.display = 'none';
+  document.getElementById('chat-view').style.display = 'none';
+  const ap = document.getElementById('admin-panel');
+  ap.style.display = 'flex';
+  refreshAdminPanel();
+}
+
+async function refreshAdminPanel() {
+  const usersList = await api('GET', '/api/users');
+  users = usersList;
+  renderMemberList();
+  const tbl = document.getElementById('users-table');
+  tbl.innerHTML = '<tr><th>ID</th><th>ロール</th><th>ステータス</th><th>登録日</th><th>操作</th></tr>';
+  usersList.forEach(u => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${esc(u.id)}</td>
+      <td>${u.role==='admin'?'<span style="color:#e67e22;font-weight:700">管理者</span>':'メンバー'}</td>
+      <td>${u.status==='online'?'<span style="color:var(--green)">●</span> オンライン':'<span style="color:var(--text-muted)">●</span> オフライン'}</td>
+      <td>${new Date(u.createdAt).toLocaleDateString('ja-JP')}</td>
+      <td>${u.id==='tkhr422'?'':` <button class="btn-sm danger" onclick="deleteUser('${u.id}')">削除</button>`}</td>`;
+    tbl.appendChild(tr);
+  });
+
+  const gtbl = document.getElementById('groups-table');
+  gtbl.innerHTML = '<tr><th>名前</th><th>ID</th><th>作成日</th><th>操作</th></tr>';
+  groups.forEach(g => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${g.icon} ${esc(g.name)}</td>
+      <td style="font-family:monospace;font-size:12px;color:var(--text-muted)">${g.id.slice(0,8)}…</td>
+      <td>${new Date(g.createdAt).toLocaleDateString('ja-JP')}</td>
+      <td><button class="btn-sm danger" onclick="deleteGroup('${g.id}','${esc(g.name)}')">削除</button></td>`;
+    gtbl.appendChild(tr);
+  });
+}
+
+async function deleteUser(id) {
+  if (!confirm(`ユーザー「${id}」を削除しますか？`)) return;
+  try { await api('DELETE', '/api/users/' + id); toast('ユーザーを削除しました'); refreshAdminPanel(); }
+  catch(e) { toast(e.message,'error'); }
+}
+
+// ── Context menus ─────────────────────────────────────────────
+function showGroupCtx(e, group) {
+  removeCtx();
+  const menu = document.createElement('div');
+  menu.className = 'ctx-menu'; menu.id = 'ctx-menu';
+  menu.style.cssText = `left:${e.clientX}px;top:${e.clientY}px`;
+  menu.innerHTML = `
+    <div class="ctx-item" onclick="removeCtx();showAddChannel('text')">＋ テキストチャンネル作成</div>
+    <div class="ctx-item" onclick="removeCtx();showAddChannel('voice')">＋ ボイスチャンネル作成</div>
+    <div class="ctx-item danger" onclick="removeCtx();deleteGroup('${group.id}','${esc(group.name)}')">🗑️ グループ削除</div>`;
+  document.body.appendChild(menu);
+  document.addEventListener('click', removeCtx, {once:true});
+}
+function showCtxMenu(e, type) {
+  removeCtx();
+  if (type==='settings' && me.role==='admin') {
+    const menu = document.createElement('div');
+    menu.className = 'ctx-menu'; menu.id = 'ctx-menu';
+    menu.style.cssText = `left:${e.clientX}px;top:${e.clientY-100}px`;
+    menu.innerHTML = `<div class="ctx-item" onclick="removeCtx();showAdminPanel()">⚙️ 管理パネル</div>
+      <div class="ctx-item danger" onclick="removeCtx();doLogout()">🚪 ログアウト</div>`;
+    document.body.appendChild(menu);
+    document.addEventListener('click', removeCtx, {once:true});
+  } else { doLogout(); }
+}
+function removeCtx() { document.getElementById('ctx-menu')?.remove(); }
+
+// ── Utilities ─────────────────────────────────────────────────
+function esc(s) {
+  if (!s) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+let toastTimer = null;
+function toast(msg, type='') {
+  const el = document.createElement('div');
+  el.className = 'toast' + (type ? ' '+type : '');
+  el.innerHTML = (type==='error'?'❌ ':type==='success'?'✅ ':'ℹ️ ') + msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+// ── Start ─────────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>

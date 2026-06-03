@@ -3,7 +3,7 @@ const http = require('http');
 const WebSocket = require('ws');
 const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
-const fs = require('fs');
+const { Pool } = require('pg');
 const path = require('path');
 const cors = require('cors');
 
@@ -15,337 +15,314 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ── Data paths ──────────────────────────────────────────────
-const DATA_DIR = path.join(__dirname, 'data');
-const USERS_FILE   = path.join(DATA_DIR, 'users.json');
-const GROUPS_FILE  = path.join(DATA_DIR, 'groups.json');
-const MESSAGES_FILE = path.join(DATA_DIR, 'messages.json');
-const CHANNELS_FILE = path.join(DATA_DIR, 'channels.json');
+// ── PostgreSQL ───────────────────────────────────────────────
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false }
+});
 
-function readJSON(file, def) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch { return def; }
-}
-function writeJSON(file, data) {
-  fs.writeFileSync(file, JSON.stringify(data, null, 2));
-}
-
-// ── Seed initial data ────────────────────────────────────────
-function initData() {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR);
+async function initDB() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      username TEXT UNIQUE NOT NULL,
+      password TEXT NOT NULL,
+      role TEXT DEFAULT 'member',
+      status TEXT DEFAULT 'offline',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS groups (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      icon TEXT DEFAULT '💬',
+      owner_id TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS channels (
+      id TEXT PRIMARY KEY,
+      group_id TEXT,
+      name TEXT NOT NULL,
+      type TEXT DEFAULT 'text',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS messages (
+      id TEXT PRIMARY KEY,
+      channel_id TEXT,
+      user_id TEXT,
+      username TEXT,
+      content TEXT,
+      reactions JSONB DEFAULT '{}',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
 
   // Admin user
-  if (!fs.existsSync(USERS_FILE)) {
-    const hash = bcrypt.hashSync('tkhr0422', 10);
-    writeJSON(USERS_FILE, [{
-      id: 'tkhr422',
-      username: 'tkhr422',
-      password: hash,
-      role: 'admin',
-      avatar: null,
-      status: 'online',
-      createdAt: new Date().toISOString()
-    }]);
+  const admin = await pool.query('SELECT id FROM users WHERE id=$1', ['tkhr422']);
+  if (admin.rows.length === 0) {
+    const hash = await bcrypt.hash('tkhr0422', 10);
+    await pool.query(
+      'INSERT INTO users (id,username,password,role) VALUES ($1,$2,$3,$4)',
+      ['tkhr422','tkhr422',hash,'admin']
+    );
   }
 
-  // Default group & channels
-  if (!fs.existsSync(GROUPS_FILE)) {
-    writeJSON(GROUPS_FILE, [{
-      id: 'general-group',
-      name: 'General',
-      icon: '🌐',
-      ownerId: 'tkhr422',
-      createdAt: new Date().toISOString()
-    }]);
+  // Default group
+  const grp = await pool.query('SELECT id FROM groups WHERE id=$1', ['general-group']);
+  if (grp.rows.length === 0) {
+    await pool.query(
+      'INSERT INTO groups (id,name,icon,owner_id) VALUES ($1,$2,$3,$4)',
+      ['general-group','General','🌐','tkhr422']
+    );
+    await pool.query(
+      'INSERT INTO channels (id,group_id,name,type) VALUES ($1,$2,$3,$4),($5,$6,$7,$8),($9,$10,$11,$12)',
+      ['general','general-group','general','text',
+       'random','general-group','random','text',
+       'voice-1','general-group','Voice Chat','voice']
+    );
   }
-  if (!fs.existsSync(CHANNELS_FILE)) {
-    writeJSON(CHANNELS_FILE, [
-      { id: 'general', groupId: 'general-group', name: 'general', type: 'text', createdAt: new Date().toISOString() },
-      { id: 'random',  groupId: 'general-group', name: 'random',  type: 'text', createdAt: new Date().toISOString() },
-      { id: 'voice-1', groupId: 'general-group', name: 'Voice Chat', type: 'voice', createdAt: new Date().toISOString() }
-    ]);
-  }
-  if (!fs.existsSync(MESSAGES_FILE)) writeJSON(MESSAGES_FILE, []);
+
+  console.log('✅ Database initialized');
 }
-initData();
 
-// ── Auth helpers ─────────────────────────────────────────────
-const sessions = {}; // token -> userId
-
-function createSession(userId) {
-  const token = uuidv4();
-  sessions[token] = userId;
-  return token;
-}
-function getUserByToken(token) {
+// ── Auth ─────────────────────────────────────────────────────
+const sessions = {};
+function createSession(userId) { const t=uuidv4(); sessions[t]=userId; return t; }
+async function getUserByToken(token) {
   const userId = sessions[token];
   if (!userId) return null;
-  const users = readJSON(USERS_FILE, []);
-  return users.find(u => u.id === userId) || null;
+  const r = await pool.query('SELECT * FROM users WHERE id=$1', [userId]);
+  return r.rows[0] || null;
 }
+function safeUser(u) { const {password,...s}=u; return s; }
 
 // ── REST API ─────────────────────────────────────────────────
 
-// Register
-app.post('/api/register', async (req, res) => {
-  const { username, password } = req.body;
-  if (!username || !password) return res.status(400).json({ error: 'ユーザー名とパスワードが必要です' });
-  const users = readJSON(USERS_FILE, []);
-  if (users.find(u => u.id === username)) return res.status(409).json({ error: 'そのユーザー名は既に使われています' });
-  const hash = await bcrypt.hash(password, 10);
-  const newUser = {
-    id: username,
-    username,
-    password: hash,
-    role: 'member',
-    avatar: null,
-    status: 'online',
-    createdAt: new Date().toISOString()
-  };
-  users.push(newUser);
-  writeJSON(USERS_FILE, users);
+app.post('/api/register', async (req,res) => {
+  const {username,password} = req.body;
+  if (!username||!password) return res.status(400).json({error:'入力してください'});
+  if (!/^[a-zA-Z0-9_]+$/.test(username)) return res.status(400).json({error:'IDは半角英数字のみ'});
+  try {
+    const hash = await bcrypt.hash(password,10);
+    const r = await pool.query(
+      'INSERT INTO users (id,username,password,role) VALUES ($1,$2,$3,$4) RETURNING *',
+      [username,username,hash,'member']
+    );
+    const token = createSession(username);
+    res.json({token, user: safeUser(r.rows[0])});
+  } catch(e) {
+    if (e.code==='23505') return res.status(409).json({error:'そのユーザー名は既に使われています'});
+    res.status(500).json({error:'エラーが発生しました'});
+  }
+});
+
+app.post('/api/login', async (req,res) => {
+  const {username,password} = req.body;
+  const r = await pool.query('SELECT * FROM users WHERE id=$1',[username]);
+  if (!r.rows[0]) return res.status(401).json({error:'ユーザー名またはパスワードが違います'});
+  const ok = await bcrypt.compare(password, r.rows[0].password);
+  if (!ok) return res.status(401).json({error:'ユーザー名またはパスワードが違います'});
   const token = createSession(username);
-  res.json({ token, user: safeUser(newUser) });
+  res.json({token, user: safeUser(r.rows[0])});
 });
 
-// Login
-app.post('/api/login', async (req, res) => {
-  const { username, password } = req.body;
-  const users = readJSON(USERS_FILE, []);
-  const user = users.find(u => u.id === username);
-  if (!user) return res.status(401).json({ error: 'ユーザー名またはパスワードが違います' });
-  const ok = await bcrypt.compare(password, user.password);
-  if (!ok) return res.status(401).json({ error: 'ユーザー名またはパスワードが違います' });
-  const token = createSession(user.id);
-  res.json({ token, user: safeUser(user) });
-});
-
-// Logout
-app.post('/api/logout', (req, res) => {
+app.post('/api/logout', (req,res) => {
   const token = req.headers.authorization?.split(' ')[1];
   if (token) delete sessions[token];
-  res.json({ ok: true });
+  res.json({ok:true});
 });
 
-// Me
-app.get('/api/me', (req, res) => {
+app.get('/api/me', async (req,res) => {
   const token = req.headers.authorization?.split(' ')[1];
-  const user = getUserByToken(token);
-  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  const user = await getUserByToken(token);
+  if (!user) return res.status(401).json({error:'Unauthorized'});
   res.json(safeUser(user));
 });
 
-// Groups
-app.get('/api/groups', (req, res) => {
+app.get('/api/groups', async (req,res) => {
   const token = req.headers.authorization?.split(' ')[1];
-  if (!getUserByToken(token)) return res.status(401).json({ error: 'Unauthorized' });
-  res.json(readJSON(GROUPS_FILE, []));
+  if (!await getUserByToken(token)) return res.status(401).json({error:'Unauthorized'});
+  const r = await pool.query('SELECT * FROM groups ORDER BY created_at ASC');
+  res.json(r.rows.map(g=>({...g,ownerId:g.owner_id,createdAt:g.created_at})));
 });
 
-app.post('/api/groups', (req, res) => {
+app.post('/api/groups', async (req,res) => {
   const token = req.headers.authorization?.split(' ')[1];
-  const user = getUserByToken(token);
-  if (!user) return res.status(401).json({ error: 'Unauthorized' });
-  if (user.role !== 'admin') return res.status(403).json({ error: '管理者のみグループを作成できます' });
-  const { name, icon } = req.body;
-  if (!name) return res.status(400).json({ error: 'グループ名が必要です' });
-  const groups = readJSON(GROUPS_FILE, []);
-  const group = { id: uuidv4(), name, icon: icon || '💬', ownerId: user.id, createdAt: new Date().toISOString() };
-  groups.push(group);
-  writeJSON(GROUPS_FILE, groups);
-  // Create default channel
-  const channels = readJSON(CHANNELS_FILE, []);
-  channels.push({ id: uuidv4(), groupId: group.id, name: 'general', type: 'text', createdAt: new Date().toISOString() });
-  writeJSON(CHANNELS_FILE, channels);
-  broadcast({ type: 'GROUP_CREATED', group });
+  const user = await getUserByToken(token);
+  if (!user) return res.status(401).json({error:'Unauthorized'});
+  if (user.role!=='admin') return res.status(403).json({error:'管理者のみグループを作成できます'});
+  const {name,icon} = req.body;
+  if (!name) return res.status(400).json({error:'グループ名が必要です'});
+  const id = uuidv4();
+  const r = await pool.query(
+    'INSERT INTO groups (id,name,icon,owner_id) VALUES ($1,$2,$3,$4) RETURNING *',
+    [id,name,icon||'💬',user.id]
+  );
+  const group = {...r.rows[0],ownerId:r.rows[0].owner_id,createdAt:r.rows[0].created_at};
+  const chId = uuidv4();
+  await pool.query('INSERT INTO channels (id,group_id,name,type) VALUES ($1,$2,$3,$4)',[chId,id,'general','text']);
+  const ch = (await pool.query('SELECT * FROM channels WHERE id=$1',[chId])).rows[0];
+  broadcast({type:'GROUP_CREATED',group});
+  broadcast({type:'CHANNEL_CREATED',channel:{...ch,groupId:ch.group_id,createdAt:ch.created_at}});
   res.json(group);
 });
 
-app.delete('/api/groups/:id', (req, res) => {
+app.delete('/api/groups/:id', async (req,res) => {
   const token = req.headers.authorization?.split(' ')[1];
-  const user = getUserByToken(token);
-  if (!user || user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-  let groups = readJSON(GROUPS_FILE, []);
-  groups = groups.filter(g => g.id !== req.params.id);
-  writeJSON(GROUPS_FILE, groups);
-  let channels = readJSON(CHANNELS_FILE, []);
-  const removedChannelIds = channels.filter(c => c.groupId === req.params.id).map(c => c.id);
-  channels = channels.filter(c => c.groupId !== req.params.id);
-  writeJSON(CHANNELS_FILE, channels);
-  let messages = readJSON(MESSAGES_FILE, []);
-  messages = messages.filter(m => !removedChannelIds.includes(m.channelId));
-  writeJSON(MESSAGES_FILE, messages);
-  broadcast({ type: 'GROUP_DELETED', groupId: req.params.id });
-  res.json({ ok: true });
+  const user = await getUserByToken(token);
+  if (!user||user.role!=='admin') return res.status(403).json({error:'Forbidden'});
+  await pool.query('DELETE FROM messages WHERE channel_id IN (SELECT id FROM channels WHERE group_id=$1)',[req.params.id]);
+  await pool.query('DELETE FROM channels WHERE group_id=$1',[req.params.id]);
+  await pool.query('DELETE FROM groups WHERE id=$1',[req.params.id]);
+  broadcast({type:'GROUP_DELETED',groupId:req.params.id});
+  res.json({ok:true});
 });
 
-// Channels
-app.get('/api/channels', (req, res) => {
+app.get('/api/channels', async (req,res) => {
   const token = req.headers.authorization?.split(' ')[1];
-  if (!getUserByToken(token)) return res.status(401).json({ error: 'Unauthorized' });
-  const { groupId } = req.query;
-  let channels = readJSON(CHANNELS_FILE, []);
-  if (groupId) channels = channels.filter(c => c.groupId === groupId);
-  res.json(channels);
+  if (!await getUserByToken(token)) return res.status(401).json({error:'Unauthorized'});
+  const {groupId} = req.query;
+  const r = groupId
+    ? await pool.query('SELECT * FROM channels WHERE group_id=$1 ORDER BY created_at ASC',[groupId])
+    : await pool.query('SELECT * FROM channels ORDER BY created_at ASC');
+  res.json(r.rows.map(c=>({...c,groupId:c.group_id,createdAt:c.created_at})));
 });
 
-app.post('/api/channels', (req, res) => {
+app.post('/api/channels', async (req,res) => {
   const token = req.headers.authorization?.split(' ')[1];
-  const user = getUserByToken(token);
-  if (!user || user.role !== 'admin') return res.status(403).json({ error: '管理者のみチャンネルを作成できます' });
-  const { groupId, name, type } = req.body;
-  if (!groupId || !name) return res.status(400).json({ error: '必要な情報が不足しています' });
-  const channels = readJSON(CHANNELS_FILE, []);
-  const ch = { id: uuidv4(), groupId, name, type: type || 'text', createdAt: new Date().toISOString() };
-  channels.push(ch);
-  writeJSON(CHANNELS_FILE, channels);
-  broadcast({ type: 'CHANNEL_CREATED', channel: ch });
+  const user = await getUserByToken(token);
+  if (!user||user.role!=='admin') return res.status(403).json({error:'管理者のみチャンネルを作成できます'});
+  const {groupId,name,type} = req.body;
+  if (!groupId||!name) return res.status(400).json({error:'必要な情報が不足しています'});
+  const id = uuidv4();
+  const r = await pool.query(
+    'INSERT INTO channels (id,group_id,name,type) VALUES ($1,$2,$3,$4) RETURNING *',
+    [id,groupId,name,type||'text']
+  );
+  const ch = {...r.rows[0],groupId:r.rows[0].group_id,createdAt:r.rows[0].created_at};
+  broadcast({type:'CHANNEL_CREATED',channel:ch});
   res.json(ch);
 });
 
-app.delete('/api/channels/:id', (req, res) => {
+app.delete('/api/channels/:id', async (req,res) => {
   const token = req.headers.authorization?.split(' ')[1];
-  const user = getUserByToken(token);
-  if (!user || user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-  let channels = readJSON(CHANNELS_FILE, []);
-  channels = channels.filter(c => c.id !== req.params.id);
-  writeJSON(CHANNELS_FILE, channels);
-  let messages = readJSON(MESSAGES_FILE, []);
-  messages = messages.filter(m => m.channelId !== req.params.id);
-  writeJSON(MESSAGES_FILE, messages);
-  broadcast({ type: 'CHANNEL_DELETED', channelId: req.params.id });
-  res.json({ ok: true });
+  const user = await getUserByToken(token);
+  if (!user||user.role!=='admin') return res.status(403).json({error:'Forbidden'});
+  await pool.query('DELETE FROM messages WHERE channel_id=$1',[req.params.id]);
+  await pool.query('DELETE FROM channels WHERE id=$1',[req.params.id]);
+  broadcast({type:'CHANNEL_DELETED',channelId:req.params.id});
+  res.json({ok:true});
 });
 
-// Messages
-app.get('/api/messages', (req, res) => {
+app.get('/api/messages', async (req,res) => {
   const token = req.headers.authorization?.split(' ')[1];
-  if (!getUserByToken(token)) return res.status(401).json({ error: 'Unauthorized' });
-  const { channelId } = req.query;
-  let messages = readJSON(MESSAGES_FILE, []);
-  if (channelId) messages = messages.filter(m => m.channelId === channelId);
-  res.json(messages.slice(-200)); // last 200
+  if (!await getUserByToken(token)) return res.status(401).json({error:'Unauthorized'});
+  const {channelId} = req.query;
+  const r = channelId
+    ? await pool.query('SELECT * FROM messages WHERE channel_id=$1 ORDER BY created_at ASC LIMIT 200',[channelId])
+    : await pool.query('SELECT * FROM messages ORDER BY created_at ASC LIMIT 200');
+  res.json(r.rows.map(m=>({...m,channelId:m.channel_id,userId:m.user_id,createdAt:m.created_at})));
 });
 
-app.delete('/api/messages/:id', (req, res) => {
+app.delete('/api/messages/:id', async (req,res) => {
   const token = req.headers.authorization?.split(' ')[1];
-  const user = getUserByToken(token);
-  if (!user) return res.status(401).json({ error: 'Unauthorized' });
-  let messages = readJSON(MESSAGES_FILE, []);
-  const msg = messages.find(m => m.id === req.params.id);
-  if (!msg) return res.status(404).json({ error: 'Not found' });
-  if (msg.userId !== user.id && user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-  messages = messages.filter(m => m.id !== req.params.id);
-  writeJSON(MESSAGES_FILE, messages);
-  broadcast({ type: 'MESSAGE_DELETED', messageId: req.params.id, channelId: msg.channelId });
-  res.json({ ok: true });
+  const user = await getUserByToken(token);
+  if (!user) return res.status(401).json({error:'Unauthorized'});
+  const r = await pool.query('SELECT * FROM messages WHERE id=$1',[req.params.id]);
+  if (!r.rows[0]) return res.status(404).json({error:'Not found'});
+  if (r.rows[0].user_id!==user.id && user.role!=='admin') return res.status(403).json({error:'Forbidden'});
+  await pool.query('DELETE FROM messages WHERE id=$1',[req.params.id]);
+  broadcast({type:'MESSAGE_DELETED',messageId:req.params.id,channelId:r.rows[0].channel_id});
+  res.json({ok:true});
 });
 
-// Users list (admin)
-app.get('/api/users', (req, res) => {
+app.get('/api/users', async (req,res) => {
   const token = req.headers.authorization?.split(' ')[1];
-  const user = getUserByToken(token);
-  if (!user || user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-  res.json(readJSON(USERS_FILE, []).map(safeUser));
+  const user = await getUserByToken(token);
+  if (!user||user.role!=='admin') return res.status(403).json({error:'Forbidden'});
+  const r = await pool.query('SELECT * FROM users ORDER BY created_at ASC');
+  res.json(r.rows.map(safeUser));
 });
 
-app.delete('/api/users/:id', (req, res) => {
+app.delete('/api/users/:id', async (req,res) => {
   const token = req.headers.authorization?.split(' ')[1];
-  const user = getUserByToken(token);
-  if (!user || user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-  if (req.params.id === 'tkhr422') return res.status(403).json({ error: '管理者は削除できません' });
-  let users = readJSON(USERS_FILE, []);
-  users = users.filter(u => u.id !== req.params.id);
-  writeJSON(USERS_FILE, users);
-  res.json({ ok: true });
+  const user = await getUserByToken(token);
+  if (!user||user.role!=='admin') return res.status(403).json({error:'Forbidden'});
+  if (req.params.id==='tkhr422') return res.status(403).json({error:'管理者は削除できません'});
+  await pool.query('DELETE FROM users WHERE id=$1',[req.params.id]);
+  res.json({ok:true});
 });
 
-function safeUser(u) {
-  const { password, ...safe } = u;
-  return safe;
-}
+// ── WebSocket ─────────────────────────────────────────────────
+const clients = new Map();
 
-// ── WebSocket ────────────────────────────────────────────────
-const clients = new Map(); // ws -> { userId, username }
-
-function broadcast(data, exceptWs = null) {
+function broadcast(data, exceptWs=null) {
   const str = JSON.stringify(data);
   wss.clients.forEach(ws => {
-    if (ws !== exceptWs && ws.readyState === WebSocket.OPEN) ws.send(str);
+    if (ws!==exceptWs && ws.readyState===WebSocket.OPEN) ws.send(str);
   });
 }
 
-wss.on('connection', (ws, req) => {
-  ws.on('message', (raw) => {
-    let msg;
-    try { msg = JSON.parse(raw); } catch { return; }
+wss.on('connection', (ws) => {
+  ws.on('message', async (raw) => {
+    let msg; try { msg=JSON.parse(raw); } catch { return; }
 
-    if (msg.type === 'AUTH') {
-      const user = getUserByToken(msg.token);
-      if (!user) { ws.send(JSON.stringify({ type: 'AUTH_ERROR' })); return; }
-      clients.set(ws, { userId: user.id, username: user.username, role: user.role });
-      // Update status
-      const users = readJSON(USERS_FILE, []);
-      const u = users.find(x => x.id === user.id);
-      if (u) { u.status = 'online'; writeJSON(USERS_FILE, users); }
-      ws.send(JSON.stringify({ type: 'AUTH_OK' }));
-      broadcast({ type: 'USER_STATUS', userId: user.id, status: 'online' });
+    if (msg.type==='AUTH') {
+      const user = await getUserByToken(msg.token);
+      if (!user) { ws.send(JSON.stringify({type:'AUTH_ERROR'})); return; }
+      clients.set(ws, {userId:user.id,username:user.username,role:user.role});
+      await pool.query('UPDATE users SET status=$1 WHERE id=$2',['online',user.id]);
+      ws.send(JSON.stringify({type:'AUTH_OK'}));
+      broadcast({type:'USER_STATUS',userId:user.id,status:'online'});
       return;
     }
 
     const client = clients.get(ws);
     if (!client) return;
 
-    if (msg.type === 'MESSAGE') {
-      const messages = readJSON(MESSAGES_FILE, []);
-      const newMsg = {
-        id: uuidv4(),
-        channelId: msg.channelId,
-        userId: client.userId,
-        username: client.username,
-        content: msg.content,
-        reactions: {},
-        createdAt: new Date().toISOString()
-      };
-      messages.push(newMsg);
-      writeJSON(MESSAGES_FILE, messages);
-      broadcast({ type: 'NEW_MESSAGE', message: newMsg });
+    if (msg.type==='MESSAGE') {
+      const id = uuidv4();
+      const r = await pool.query(
+        'INSERT INTO messages (id,channel_id,user_id,username,content,reactions) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *',
+        [id,msg.channelId,client.userId,client.username,msg.content,'{}']
+      );
+      const m = r.rows[0];
+      broadcast({type:'NEW_MESSAGE',message:{
+        id:m.id,channelId:m.channel_id,userId:m.user_id,
+        username:m.username,content:m.content,reactions:m.reactions,createdAt:m.created_at
+      }});
     }
 
-    if (msg.type === 'REACTION') {
-      const messages = readJSON(MESSAGES_FILE, []);
-      const m = messages.find(x => x.id === msg.messageId);
-      if (m) {
-        if (!m.reactions[msg.emoji]) m.reactions[msg.emoji] = [];
-        const idx = m.reactions[msg.emoji].indexOf(client.userId);
-        if (idx === -1) m.reactions[msg.emoji].push(client.userId);
-        else m.reactions[msg.emoji].splice(idx, 1);
-        if (m.reactions[msg.emoji].length === 0) delete m.reactions[msg.emoji];
-        writeJSON(MESSAGES_FILE, messages);
-        broadcast({ type: 'REACTION_UPDATE', messageId: m.id, reactions: m.reactions, channelId: m.channelId });
-      }
+    if (msg.type==='REACTION') {
+      const r = await pool.query('SELECT * FROM messages WHERE id=$1',[msg.messageId]);
+      if (!r.rows[0]) return;
+      const reactions = r.rows[0].reactions || {};
+      if (!reactions[msg.emoji]) reactions[msg.emoji]=[];
+      const idx = reactions[msg.emoji].indexOf(client.userId);
+      if (idx===-1) reactions[msg.emoji].push(client.userId);
+      else reactions[msg.emoji].splice(idx,1);
+      if (reactions[msg.emoji].length===0) delete reactions[msg.emoji];
+      await pool.query('UPDATE messages SET reactions=$1 WHERE id=$2',[JSON.stringify(reactions),msg.messageId]);
+      broadcast({type:'REACTION_UPDATE',messageId:msg.messageId,reactions,channelId:r.rows[0].channel_id});
     }
 
-    if (msg.type === 'TYPING') {
-      broadcast({ type: 'TYPING', channelId: msg.channelId, userId: client.userId, username: client.username }, ws);
+    if (msg.type==='TYPING') {
+      broadcast({type:'TYPING',channelId:msg.channelId,userId:client.userId,username:client.username},ws);
     }
   });
 
-  ws.on('close', () => {
+  ws.on('close', async () => {
     const client = clients.get(ws);
     if (client) {
-      const users = readJSON(USERS_FILE, []);
-      const u = users.find(x => x.id === client.userId);
-      if (u) { u.status = 'offline'; writeJSON(USERS_FILE, users); }
-      broadcast({ type: 'USER_STATUS', userId: client.userId, status: 'offline' });
+      await pool.query('UPDATE users SET status=$1 WHERE id=$2',['offline',client.userId]);
+      broadcast({type:'USER_STATUS',userId:client.userId,status:'offline'});
       clients.delete(ws);
     }
   });
 });
 
-// ── Start ────────────────────────────────────────────────────
+// ── Start ─────────────────────────────────────────────────────
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, '0.0.0.0', async () => {
+  await initDB();
   console.log(`✅  Chat server running → http://0.0.0.0:${PORT}`);
-  console.log(`   Admin: tkhr422 / tkhr0422`);
 });
